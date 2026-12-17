@@ -1,0 +1,6 @@
+{
+  "name": "Verdict — Customer Review Sentiment Analysis",
+  "description": "AI and NLP application that analyzes customer reviews to classify feedback as Positive, Negative, or Neutral with aspect-level insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
