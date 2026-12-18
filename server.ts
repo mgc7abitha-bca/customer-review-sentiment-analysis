@@ -481,6 +481,10 @@ async function startServer() {
     }
   });
 
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Requested API endpoint was not found." });
+  });
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },

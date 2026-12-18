@@ -1,5 +1,5 @@
-import React, { useRef, useState } from "react";
-import { Upload, Play, Loader2, AlertTriangle, FileText, CheckCircle2, X, Download } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Upload, Play, Loader2, AlertTriangle, FileText, CheckCircle2, X, Download, RotateCcw } from "lucide-react";
 import { BatchReviewInput, ReviewAnalysis } from "../types";
 import { importReviewFile, MAX_BATCH_LIMIT } from "../utils/fileImport";
 import { SentimentLabel } from "./SentimentLabel";
@@ -8,6 +8,7 @@ interface BatchAnalyzerProps {
   onBatchAnalyzed: (results: ReviewAnalysis[]) => void;
 }
 
+const BATCH_QUEUE_STORAGE_KEY = "verdict_batch_queue_v1";
 const CHUNK_SIZE = 15;
 const INTER_CHUNK_DELAY_MS = 1500;
 const RETRY_DELAYS_MS = [6000, 15000, 30000];
@@ -50,12 +51,42 @@ function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function loadSavedQueue(): {
+  rawText: string;
+  uploadedReviews: BatchReviewInput[] | null;
+  uploadedFileName: string | null;
+} {
+  try {
+    const raw = localStorage.getItem(BATCH_QUEUE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        rawText?: string;
+        uploadedReviews?: BatchReviewInput[] | null;
+        uploadedFileName?: string | null;
+      };
+      return {
+        rawText: typeof parsed.rawText === "string" ? parsed.rawText : "",
+        uploadedReviews: Array.isArray(parsed.uploadedReviews) ? parsed.uploadedReviews : null,
+        uploadedFileName: typeof parsed.uploadedFileName === "string" ? parsed.uploadedFileName : null,
+      };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return { rawText: "", uploadedReviews: null, uploadedFileName: null };
+}
+
 export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
-  const [rawText, setRawText] = useState("");
+  const initialQueue = loadSavedQueue();
+  const [rawText, setRawText] = useState(initialQueue.rawText);
   const [defaultProduct, setDefaultProduct] = useState("Product Feedback Batch");
   const [defaultSource, setDefaultSource] = useState("CSV / Bulk Import");
-  const [uploadedReviews, setUploadedReviews] = useState<BatchReviewInput[] | null>(null);
-  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [uploadedReviews, setUploadedReviews] = useState<BatchReviewInput[] | null>(
+    initialQueue.uploadedReviews
+  );
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(
+    initialQueue.uploadedFileName
+  );
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [recentBatch, setRecentBatch] = useState<ReviewAnalysis[]>([]);
   const [resumeFromIndex, setResumeFromIndex] = useState<number>(0);
@@ -68,6 +99,17 @@ export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        BATCH_QUEUE_STORAGE_KEY,
+        JSON.stringify({ rawText, uploadedReviews, uploadedFileName })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [rawText, uploadedReviews, uploadedFileName]);
 
   const pendingReviews: BatchReviewInput[] = uploadedReviews
     ? uploadedReviews
@@ -541,10 +583,22 @@ export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
         {error && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-sm text-red-800 dark:text-red-300"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-sm text-red-800 dark:text-red-300"
           >
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{error}</span>
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+            {error.includes("404") && (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-900 dark:text-red-100 bg-white dark:bg-red-900/50 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-100 dark:hover:bg-red-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Refresh App</span>
+              </button>
+            )}
           </div>
         )}
       </section>
