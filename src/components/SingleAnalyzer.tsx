@@ -32,31 +32,50 @@ export function SingleAnalyzer({ onAnalyzed, latestAnalysis }: SingleAnalyzerPro
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
     try {
-      const response = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          reviewText: reviewText.trim(),
-          productName: productName.trim() || undefined,
-          source: source.trim() || undefined,
-          reviewerName: reviewerName.trim() || undefined,
-        }),
-        signal: controller.signal,
-      });
-
-      const rawBody = await response.text();
       let data: Partial<ReviewAnalysis> & { error?: string } = {};
-      try {
-        data = rawBody ? (JSON.parse(rawBody) as Partial<ReviewAnalysis> & { error?: string }) : {};
-      } catch {
-        throw new Error(
-          response.ok
-            ? "Received an invalid response format from the server."
-            : `Server error (${response.status}). Please try again.`
-        );
+      let responseOk = false;
+
+      for (let wakeAttempt = 0; wakeAttempt < 2; wakeAttempt++) {
+        const response = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reviewText: reviewText.trim(),
+            productName: productName.trim() || undefined,
+            source: source.trim() || undefined,
+            reviewerName: reviewerName.trim() || undefined,
+          }),
+          signal: controller.signal,
+        });
+
+        responseOk = response.ok;
+        const rawBody = await response.text();
+        let isValidJson = true;
+        try {
+          data = rawBody ? (JSON.parse(rawBody) as Partial<ReviewAnalysis> & { error?: string }) : {};
+        } catch {
+          isValidJson = false;
+        }
+
+        if (!isValidJson) {
+          const isTransientGateway = [404, 502, 503, 504].includes(response.status);
+          if (isTransientGateway && wakeAttempt === 0) {
+            await new Promise((r) => window.setTimeout(r, 2500));
+            continue;
+          }
+          throw new Error(
+            response.ok
+              ? "Received an invalid response format from the server."
+              : response.status === 404
+              ? "Analysis endpoint returned 404. Please refresh the page to reconnect to the backend server."
+              : `Server error (${response.status}). Please try again.`
+          );
+        }
+
+        break;
       }
 
-      if (!response.ok) {
+      if (!responseOk) {
         throw new Error(data?.error || "Unable to analyze review.");
       }
 

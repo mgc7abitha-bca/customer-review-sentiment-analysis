@@ -115,6 +115,7 @@ export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
     masterSignal: AbortSignal
   ): Promise<ReviewAnalysis[]> {
     let attempt = 0;
+    let wakeAttempts = 0;
 
     while (attempt <= RETRY_DELAYS_MS.length) {
       const chunkController = new AbortController();
@@ -132,6 +133,7 @@ export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
 
         const rawBody = await response.text();
         let data: { results?: ReviewAnalysis[]; error?: string; retryAfterSec?: number } = {};
+        let isValidJson = true;
         try {
           data = rawBody
             ? (JSON.parse(rawBody) as {
@@ -141,9 +143,37 @@ export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
               })
             : {};
         } catch {
+          isValidJson = false;
+        }
+
+        if (!isValidJson) {
+          const isTransientGateway = [404, 502, 503, 504].includes(response.status);
+          if (isTransientGateway && wakeAttempts < 2) {
+            wakeAttempts += 1;
+            const waitSec = wakeAttempts * 3;
+            setProgress({
+              completed: completedSoFar,
+              total: totalCount,
+              statusText: `Reconnecting to analysis server — retrying in ${waitSec}s...`,
+            });
+            await abortableSleep(waitSec * 1000, masterSignal);
+            try {
+              await fetch("/api/health", { signal: masterSignal });
+            } catch {
+              // Ignore health probe error and retry main endpoint
+            }
+            setProgress({
+              completed: completedSoFar,
+              total: totalCount,
+              statusText: `Analyzing up to ${MAX_BATCH_LIMIT} reviews in chunks of ${CHUNK_SIZE}...`,
+            });
+            continue;
+          }
           throw new Error(
             response.ok
               ? "Received an invalid response format from the server."
+              : response.status === 404
+              ? "Analysis endpoint returned 404. Please refresh the page to reconnect to the backend server and try again."
               : `Server error (${response.status}). Please retry.`
           );
         }
