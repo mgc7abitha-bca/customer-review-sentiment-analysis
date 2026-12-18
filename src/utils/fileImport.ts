@@ -209,7 +209,32 @@ function parseStructuredCsvText(
     reviewCol !== -1 || productCol !== -1 || sourceCol !== -1 || reviewerCol !== -1;
 
   const dataRows = hasHeaderRow ? rows.slice(1) : rows;
-  const targetReviewCol = reviewCol !== -1 ? reviewCol : 0;
+  let targetReviewCol = reviewCol;
+
+  if (targetReviewCol === -1 && dataRows.length > 0) {
+    const sampleRows = dataRows.slice(0, 25);
+    const maxCols = sampleRows.reduce((m, r) => Math.max(m, r.length), 0);
+    let bestCol = 0;
+    let bestScore = -1;
+    for (let c = 0; c < maxCols; c++) {
+      let totalLen = 0;
+      let nonNumericCount = 0;
+      for (const r of sampleRows) {
+        const val = (r[c] || "").trim();
+        if (!val) continue;
+        if (!/^\d+(\.\d+)?$/.test(val) && !/^https?:\/\//i.test(val)) {
+          nonNumericCount += 1;
+          totalLen += val.length;
+        }
+      }
+      const avgLen = nonNumericCount > 0 ? totalLen / sampleRows.length : 0;
+      if (avgLen > bestScore) {
+        bestScore = avgLen;
+        bestCol = c;
+      }
+    }
+    targetReviewCol = bestCol;
+  }
 
   const allValid: BatchReviewInput[] = [];
   for (const cols of dataRows) {

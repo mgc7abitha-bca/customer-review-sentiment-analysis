@@ -47,21 +47,22 @@ async function runWithModelFallback(
     preferLite?: boolean;
   }
 ) {
-  const models: Array<{ model: string; thinkingLevel: "low" | "minimal" }> = params.preferLite
-    ? [
-        { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal" },
-        { model: "gemini-4-hydrogen", thinkingLevel: "low" },
-      ]
-    : [
-        { model: "gemini-4-hydrogen", thinkingLevel: "low" },
-        { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal" },
-      ];
+  const models: Array<{ model: string; thinkingLevel: "low" | "minimal" }> =
+    params.preferLite === false
+      ? [
+          { model: "gemini-4-hydrogen", thinkingLevel: "low" },
+          { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal" },
+        ]
+      : [
+          { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal" },
+          { model: "gemini-4-hydrogen", thinkingLevel: "low" },
+        ];
 
   let lastErr: unknown;
   for (let i = 0; i < models.length; i++) {
     const { model, thinkingLevel } = models[i];
     try {
-      return await ai.interactions.create({
+      const requestPromise = ai.interactions.create({
         model,
         system_instruction: params.systemInstruction,
         input: params.input,
@@ -73,9 +74,14 @@ async function runWithModelFallback(
           schema: params.schema,
         },
       });
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        setTimeout(() => reject(new Error(`MODEL_TIMEOUT_${model}`)), 18000);
+      });
+      return await Promise.race([requestPromise, timeoutPromise]);
     } catch (err) {
       lastErr = err;
-      if (isRateLimitError(err) && i < models.length - 1) {
+      const isTimeout = err instanceof Error && err.message.startsWith("MODEL_TIMEOUT_");
+      if ((isRateLimitError(err) || isTimeout) && i < models.length - 1) {
         continue;
       }
       throw err;
@@ -309,7 +315,7 @@ async function startServer() {
         systemInstruction:
           "You are an expert NLP Sentiment Analysis engine for customer reviews. Classify the overall review strictly as Positive, Negative, or Neutral. Extract accurate confidence (0-100), polarityScore (-1.0 to 1.0), dominant emotion, aspect-level sentiments, verbatim highlight phrases copied directly from the review text without altering capitalization or punctuation, concise key themes, and a practical suggested action.",
         schema: SINGLE_REVIEW_SCHEMA,
-        preferLite: false,
+        preferLite: true,
       });
 
       const jsonText = interaction.output_text?.trim();
