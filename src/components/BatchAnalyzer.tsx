@@ -9,10 +9,10 @@ interface BatchAnalyzerProps {
 }
 
 const BATCH_QUEUE_STORAGE_KEY = "verdict_batch_queue_v1";
-const CHUNK_SIZE = 15;
-const INTER_CHUNK_DELAY_MS = 1500;
+const CHUNK_SIZE = 10;
+const INTER_CHUNK_DELAY_MS = 1200;
 const RETRY_DELAYS_MS = [6000, 15000, 30000];
-const REQUEST_TIMEOUT_MS = 45000;
+const REQUEST_TIMEOUT_MS = 90000;
 
 const DEFAULT_BATCH_SAMPLE = `The insulated travel mug kept my coffee hot for seven hours during a winter commute. Leak-proof lid works great.
 Customer service never replied to two follow-up emails about my missing charger cable, and the return portal threw an error.
@@ -255,6 +255,22 @@ export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
             completed: completedSoFar,
             total: totalCount,
             statusText: `Generating sentiment classifications in chunks of ${CHUNK_SIZE}...`,
+          });
+          continue;
+        }
+
+        if (response.status === 504 && wakeAttempts < 1) {
+          wakeAttempts += 1;
+          setProgress({
+            completed: completedSoFar,
+            total: totalCount,
+            statusText: `Model response was slow — retrying this chunk automatically...`,
+          });
+          await abortableSleep(2000, masterSignal);
+          setProgress({
+            completed: completedSoFar,
+            total: totalCount,
+            statusText: `Analyzing up to ${MAX_BATCH_LIMIT} reviews in chunks of ${CHUNK_SIZE}...`,
           });
           continue;
         }

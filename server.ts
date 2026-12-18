@@ -86,7 +86,7 @@ async function runWithModelFallback(
         },
       });
       const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        setTimeout(() => reject(new Error(`MODEL_TIMEOUT_${model}`)), 18000);
+        setTimeout(() => reject(new Error(`MODEL_TIMEOUT_${model}`)), 40000);
       });
       return await Promise.race([requestPromise, timeoutPromise]);
     } catch (err) {
@@ -126,6 +126,13 @@ function formatGeminiError(err: unknown): { status: number; message: string; ret
       message: retryAfterSec
         ? `API rate limit reached (retry in ~${retryAfterSec}s), or select a billing-enabled API key in Settings > Secrets for higher quota.`
         : "API rate limit reached. Wait a moment and retry, or select a billing-enabled API key in Settings > Secrets for higher quota.",
+    };
+  }
+  if (raw.startsWith("MODEL_TIMEOUT_")) {
+    return {
+      status: 504,
+      message:
+        "The AI model took too long to classify this batch. Please retry — progress is saved so remaining reviews can resume.",
     };
   }
   return {
@@ -433,7 +440,7 @@ async function startServer() {
       const interaction = await runWithModelFallback(ai, {
         input: formattedInput,
         systemInstruction:
-          "You are an expert NLP Sentiment Analysis engine. Analyze every numbered customer review in the batch and return one entry in `results` preserving its exact `index`. Classify sentiment strictly as Positive, Negative, or Neutral with confidence (0-100), polarityScore (-1.0 to 1.0), 1-word emotion, a brief 1-sentence summary (<=15 words), up to 2 concise aspects, 2 short keyThemes, and a brief suggestedAction (<=10 words).",
+          "You are an expert NLP Sentiment Analysis engine. Analyze every numbered customer review in the batch and return one entry in `results` preserving its exact `index`. Classify sentiment strictly as Positive, Negative, or Neutral with confidence (0-100), polarityScore (-1.0 to 1.0), 1-word emotion, concise summary (<=12 words), up to 2 short aspects, 2 short keyThemes, and brief suggestedAction (<=8 words).",
         schema: BATCH_REVIEW_SCHEMA,
         preferLite: true,
       });

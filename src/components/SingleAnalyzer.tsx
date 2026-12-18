@@ -29,7 +29,7 @@ export function SingleAnalyzer({ onAnalyzed, latestAnalysis }: SingleAnalyzerPro
     setError(null);
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 60000);
 
     try {
       let data: Partial<ReviewAnalysis> & { error?: string } = {};
@@ -87,6 +87,11 @@ export function SingleAnalyzer({ onAnalyzed, latestAnalysis }: SingleAnalyzerPro
               ? "Received an invalid response format from the server."
               : `Server error (${response.status}). Please try again.`
           );
+        }
+
+        if (response.status === 504 && wakeAttempt === 0) {
+          await new Promise((r) => window.setTimeout(r, 1500));
+          continue;
         }
 
         break;
