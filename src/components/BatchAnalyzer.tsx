@@ -211,11 +211,28 @@ export function BatchAnalyzer({ onBatchAnalyzed }: BatchAnalyzerProps) {
             });
             continue;
           }
+          if (response.status === 404) {
+            let healthStatus = "unreachable";
+            try {
+              const healthRes = await fetch("/api/health", { signal: masterSignal });
+              const healthText = await healthRes.text();
+              healthStatus = healthRes.ok && healthText.includes('"ok"')
+                ? "online"
+                : `HTTP ${healthRes.status}`;
+            } catch {
+              healthStatus = "unreachable";
+            }
+            const host = window.location.host;
+            const snippet = rawBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+            throw new Error(
+              healthStatus === "online"
+                ? `POST /api/analyze-batch returned 404 on ${host} while /api/health is online${snippet ? ` (${snippet})` : ""}. Please click Refresh App.`
+                : `Backend API returned 404 on ${host} (/api/health: ${healthStatus}). If you are using a Shared App URL, republish it; otherwise click Refresh App to reconnect the server.`
+            );
+          }
           throw new Error(
             response.ok
               ? "Received an invalid response format from the server."
-              : response.status === 404
-              ? "Analysis endpoint returned 404. Please refresh the page to reconnect to the backend server and try again."
               : `Server error (${response.status}). Please retry.`
           );
         }

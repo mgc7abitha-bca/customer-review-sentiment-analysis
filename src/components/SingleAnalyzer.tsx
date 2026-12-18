@@ -63,11 +63,28 @@ export function SingleAnalyzer({ onAnalyzed, latestAnalysis }: SingleAnalyzerPro
             await new Promise((r) => window.setTimeout(r, 2500));
             continue;
           }
+          if (response.status === 404) {
+            let healthStatus = "unreachable";
+            try {
+              const healthRes = await fetch("/api/health", { signal: controller.signal });
+              const healthText = await healthRes.text();
+              healthStatus = healthRes.ok && healthText.includes('"ok"')
+                ? "online"
+                : `HTTP ${healthRes.status}`;
+            } catch {
+              healthStatus = "unreachable";
+            }
+            const host = window.location.host;
+            const snippet = rawBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+            throw new Error(
+              healthStatus === "online"
+                ? `POST /api/analyze returned 404 on ${host} while /api/health is online${snippet ? ` (${snippet})` : ""}. Please refresh the page.`
+                : `Backend API returned 404 on ${host} (/api/health: ${healthStatus}). If you are using a Shared App URL, republish it; otherwise click Refresh App to reconnect the server.`
+            );
+          }
           throw new Error(
             response.ok
               ? "Received an invalid response format from the server."
-              : response.status === 404
-              ? "Analysis endpoint returned 404. Please refresh the page to reconnect to the backend server."
               : `Server error (${response.status}). Please try again.`
           );
         }
@@ -239,10 +256,22 @@ export function SingleAnalyzer({ onAnalyzed, latestAnalysis }: SingleAnalyzerPro
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-sm text-red-800 dark:text-red-300"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-sm text-red-800 dark:text-red-300"
             >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{error}</span>
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+              {error.includes("404") && (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-900 dark:text-red-100 bg-white dark:bg-red-900/50 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-100 dark:hover:bg-red-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Refresh App</span>
+                </button>
+              )}
             </div>
           )}
 
